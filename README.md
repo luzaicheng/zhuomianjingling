@@ -2,9 +2,9 @@
 
 一个用 Python 写的桌面透明像素桌宠。它会自己在桌面上走动、打瞌睡、说台词,也会根据你的系统状态和时间主动搭话。
 
-[![Download](https://img.shields.io/badge/Download-v2.0.0-2ea44f?style=for-the-badge)](https://github.com/luzaicheng/zhuomianjingling/releases/download/v2.0.0/zhuomianjingling_v2.0.0_win64.zip)
+[![Download](https://img.shields.io/badge/Download-v2.0.1-2ea44f?style=for-the-badge)](https://github.com/luzaicheng/zhuomianjingling/releases/download/v2.0.1/zhuomianjingling_v2.0.1_win64.zip)
 
-> 普通用户下载上面这个 zip,解压后双击 `桌面精灵V2.exe` 即可运行,无需安装 Python。
+> 普通用户下载上面这个 zip,解压后双击 `桌面精灵V2.exe` 即可运行,无需安装 Python。压缩包内附《使用说明.txt》,写明了配 API Key、改台词和存档位置。
 
 ## 功能
 
