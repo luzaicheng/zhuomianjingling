@@ -2,7 +2,9 @@
 
 一个用 Python 写的桌面透明像素桌宠。它会自己在桌面上走动、打瞌睡、说台词,也会根据你的系统状态和时间主动搭话。
 
-[![Download](https://img.shields.io/badge/Download-v1.0.0-2ea44f?style=for-the-badge)](https://github.com/luzaicheng/zhuomianjingling/releases)
+[![Download](https://img.shields.io/badge/Download-v2.0.0-2ea44f?style=for-the-badge)](https://github.com/luzaicheng/zhuomianjingling/releases/download/v2.0.0/zhuomianjingling_v2.0.0_win64.zip)
+
+> 普通用户下载上面这个 zip,解压后双击 `桌面精灵V2.exe` 即可运行,无需安装 Python。
 
 ## 功能
 
@@ -16,10 +18,12 @@
 
 ## 运行
 
-需要 Python 3,并安装以下依赖:
+如果你下载的是 Release 里的 zip,解压后直接双击 `桌面精灵V2.exe` 即可,不需要安装 Python。
+
+如果你要从源码运行,需要 Python 3,并安装以下依赖:
 
 ```bash
-pip install pygame pywin32 psutil
+pip install pygame pywin32 psutil numpy requests
 ```
 
 装好后在项目根目录执行:
