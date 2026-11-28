@@ -31,7 +31,11 @@ from ui.chat_window import ChatWindow
 
 
 def load_dialogues():
-    json_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dialogues.json")
+    if getattr(sys, "frozen", False):
+        base_dir = os.path.dirname(sys.executable)
+    else:
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+    json_path = os.path.join(base_dir, "dialogues.json")
     if os.path.exists(json_path):
         try:
             with open(json_path, "r", encoding="utf-8") as f:
