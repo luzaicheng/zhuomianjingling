@@ -20,3 +20,31 @@
 
 ```bash
 pip install pygame pywin32 psutil
+```
+
+装好后在项目根目录执行:
+
+```bash
+python main.py
+```
+
+## 自定义台词
+
+打开 `dialogues.json`,修改 `click_quotes`(点击时说的话)或 `idle_quotes`(闲置时说的话),保存后重启程序即可生效。
+
+## 目录结构
+
+```
+main.py            主程序入口
+config.py          全局参数(窗口、物理、动画、状态机)
+dialogues.json     台词配置
+assets/            图片素材、字体与音效
+entities/          宠物与小球实体
+systems/           存档、系统监测、AI 行为、窗口追踪
+ui/                右键菜单、聊天窗口、气泡、音效、粒子
+core/              分层窗口与动画等底层模块
+```
+
+## 已知限制
+
+本项目目前只支持 Windows,依赖 `win32api` 等 Win32 接口。程序窗口默认不显示在任务栏,退出请用右键菜单。
