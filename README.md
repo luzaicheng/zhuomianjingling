@@ -20,10 +20,10 @@
 
 如果你下载的是 Release 里的 zip,解压后直接双击 `桌面精灵V2.exe` 即可,不需要安装 Python。
 
-如果你要从源码运行,需要 Python 3,并安装以下依赖:
+如果你要从源码运行,需要 Python 3,并安装以下依赖(已整理在 `requirements.txt`):
 
 ```bash
-pip install pygame pywin32 psutil numpy requests
+pip install -r requirements.txt
 ```
 
 装好后在项目根目录执行:

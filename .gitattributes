@@ -1,0 +1,17 @@
+# 统一行尾符,避免跨编辑器产生整文件伪改动
+* text=auto
+
+# 源码与配置保持 Windows 换行
+*.py text eol=crlf
+*.json text eol=crlf
+
+# 文档用 LF,便于网页端渲染
+*.md text eol=lf
+
+# 二进制文件不做行尾转换
+*.exe binary
+*.zip binary
+*.ttf binary
+*.wav binary
+*.png binary
+*.ico binary
