@@ -36,6 +36,12 @@ python main.py
 
 打开 `dialogues.json`,修改 `click_quotes`(点击时说的话)或 `idle_quotes`(闲置时说的话),保存后重启程序即可生效。
 
+## AI 聊天配置
+
+AI 聊天功能需要你自己的 API Key,**本项目不包含任何密钥**。推荐在程序目录新建 `api_key.txt` 并填入自己的 Key,该文件已被 `.gitignore` 排除,不会被提交。
+
+申请方式、填写步骤与费用说明见 [API配置说明.md](API配置说明.md)。
+
 ## 目录结构
 
 ```

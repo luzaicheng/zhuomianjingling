@@ -13,8 +13,9 @@ class AIBrain:
 
     def chat(self, user_input, affection, context_info=""):
         """发送对话请求给大模型"""
-        if not self.api_key or self.api_key == "sk-这里填你刚才复制的Key":
-            return "主人，你还没在 config.py 里填入 API Key 呢，我无法连接大脑~"
+        key = (self.api_key or "").strip()
+        if not key or "你的key" in key or "这里填" in key:
+            return "主人，你还没配置自己的 API Key 呢，看项目根目录的《API配置说明.md》~"
 
         # 1. 根据好感度设定基础人设
         if affection < 30:
@@ -63,6 +64,11 @@ class AIBrain:
             "temperature": 0.8,
             "max_tokens": 100
         }
+
+        # 关闭思考模式:桌宠只需一两句闲聊,不需要思维链,可显著降低响应延迟。
+        # 该字段仅 DeepSeek V4 系列支持,换成其他服务商时请在 config.py 中开启此开关。
+        if not getattr(config, "AI_ENABLE_THINKING", False):
+            data["thinking"] = {"type": "disabled"}
 
         try:
             response = requests.post(f"{self.api_base}/chat/completions", headers=headers, json=data, timeout=10)

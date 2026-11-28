@@ -1,5 +1,8 @@
 # config.py
 """全局配置"""
+import os
+import sys
+
 WINDOW_FPS = 60
 WINDOW_TOPMOST = True
 WINDOW_SHOW_IN_TASKBAR = False
@@ -38,9 +41,39 @@ DRAG_RELEASE_JUMP = True
 DRAG_RELEASE_JUMP_VY = -8
 
 # ---- AI 大模型配置 ----
-AI_API_KEY = "sk-你的key"
+# API Key 三种填写方式,优先级从高到低:
+#   1. 环境变量 ZHUOMIAN_API_KEY
+#   2. 程序目录下的 api_key.txt(已在 .gitignore 中排除,不会被提交)
+#   3. 直接修改下面的 AI_API_KEY
+AI_API_KEY = ""
 AI_API_BASE = "https://api.deepseek.com/v1"
-AI_MODEL = "deepseek-chat"
+# 模型名以开放平台当前文档为准:deepseek-chat 已于 2026-07-24 弃用,现使用 deepseek-flash
+AI_MODEL = "deepseek-flash"
+# 是否启用思考模式。桌宠闲聊不需要思维链,关闭可明显降低延迟
+AI_ENABLE_THINKING = False
+
+
+def _resolve_api_key():
+    """按优先级读取 API Key,三种方式都未配置时返回空字符串。"""
+    key = os.environ.get("ZHUOMIAN_API_KEY", "").strip()
+    if key:
+        return key
+    base_dir = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) \
+        else os.path.dirname(os.path.abspath(__file__))
+    key_file = os.path.join(base_dir, "api_key.txt")
+    if os.path.exists(key_file):
+        try:
+            with open(key_file, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if line and not line.startswith("#"):
+                        return line
+        except OSError:
+            pass
+    return AI_API_KEY
+
+
+AI_API_KEY = _resolve_api_key()
 
 # ---- 宠物信息 ----
 PET_NAME = "芙芙"
