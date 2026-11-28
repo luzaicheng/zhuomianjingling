@@ -42,6 +42,17 @@ AI 聊天功能需要你自己的 API Key,**本项目不包含任何密钥**。�
 
 申请方式、填写步骤与费用说明见 [API配置说明.md](API配置说明.md)。
 
+## 自己打包
+
+如果你改了代码,想重新生成可执行程序:
+
+```bash
+pip install pyinstaller
+python build.py
+```
+
+脚本会自动完成打包、复制素材、压缩三步,产物在 `dist_build/` 目录,其中 `桌面精灵_V2.zip` 就是可以上传到 Release 的文件。
+
 ## 目录结构
 
 ```
