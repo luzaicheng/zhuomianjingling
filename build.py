@@ -20,6 +20,9 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = "桌面精灵V2"
 DIST_DIR = os.path.join(ROOT, "dist_build")
 
+# 每次发布新包时改这里,它会写进包内的《使用说明.txt》
+VERSION = "2.0.1"
+
 HIDDEN_IMPORTS = [
     "numpy", "tkinter", "psutil", "requests",
     "win32gui", "win32ui", "win32con", "win32api",
@@ -64,6 +67,15 @@ def copy_assets():
         shutil.rmtree(cache)
 
     shutil.copy2(os.path.join(ROOT, "dialogues.json"), target)
+
+    # 面向普通用户的使用说明,必须随包分发,
+    # 否则只拿到 zip 的人不知道 AI 功能要怎么配。
+    guide_src = os.path.join(ROOT, "build_assets", "使用说明.txt")
+    with open(guide_src, "r", encoding="utf-8-sig") as f:
+        guide = f.read().replace("{VERSION}", VERSION)
+    with open(os.path.join(target, "使用说明.txt"), "w", encoding="utf-8-sig") as f:
+        f.write(guide)
+    print(f"       已写入使用说明 (版本 {VERSION})")
 
     for junk in ("err.log", "api_key.txt"):
         path = os.path.join(target, junk)
