@@ -2,7 +2,7 @@
 
 一个用 Python 写的桌面透明像素桌宠。它会自己在桌面上走动、打瞌睡、说台词,也会根据你的系统状态和时间主动搭话。
 
-[![Download](https://img.shields.io/badge/Download-v1.0.0-2ea44f?style=for-the-badge)](https://github.com/luzaicheng/zhuomianjingling/releases/latest/download/_V1.zip)
+[![Download](https://img.shields.io/badge/Download-v1.0.0-2ea44f?style=for-the-badge)](https://github.com/luzaicheng/zhuomianjingling/releases)
 
 ## 功能
 
