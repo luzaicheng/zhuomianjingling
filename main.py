@@ -1,657 +1,348 @@
 # main.py
-"""
-Project: Sprite — 终极养成版
-功能：真透明 + 点击穿透 + 帧动画 + 状态机 + 右键菜单 + JSON外置台词 + 系统感知 + 养成数值系统
-"""
-
 import sys
+import ctypes
+
+try:
+    ctypes.windll.shcore.SetProcessDpiAwareness(2)
+except Exception:
+    pass
+
 import pygame
-import random
-import time
-import datetime
 import win32api
-import win32gui
-import win32con
 import json
+import time
+import random
 import os
+import datetime
+import threading
+import queue
 
-
-# ============================================================
-#  资源与配置路径解析
-# ============================================================
-def get_resource_path(relative_path):
-    if hasattr(sys, '_MEIPASS'):
-        return os.path.join(sys._MEIPASS, relative_path)
-    return os.path.join(os.path.abspath("."), relative_path)
-
-
-def get_external_file_path(filename):
-    if getattr(sys, 'frozen', False):
-        base_dir = os.path.dirname(sys.executable)
-    else:
-        base_dir = os.path.dirname(os.path.abspath(__file__))
-    return os.path.join(base_dir, filename)
+from config import WINDOW_FPS, WINDOW_TOPMOST
+from core.layered_window import LayeredWindow
+from entities.pet import PetEntity
+from entities.ball import Ball
+from systems.save_manager import SaveManager
+from systems.system_monitor import SystemMonitor
+from systems.window_tracker import WindowTracker
+from systems.ai_brain import AIBrain
+from ui.audio_manager import AudioManager
+from ui.context_menu import ContextMenu
+from ui.chat_window import ChatWindow
 
 
 def load_dialogues():
-    json_path = get_external_file_path("dialogues.json")
-    default_data = {
-        "click_quotes": ["不要再戳我啦！", "嘿嘿，好痒~", "我是不是很可爱呀？"],
-        "idle_quotes": ["今天也要加油哦~", "写代码辛苦啦~", "好无聊啊，理理我嘛。"],
-        "system_quotes": {
-            "night_owl": "主人，熬夜会秃头的！快睡觉！",
-            "friday": "周五啦！周末要去哪里玩？",
-            "lunch": "12点半啦，该吃午饭啦！别饿着。",
-            "cpu_hot": "电脑好烫... 谁在跑大程序呀？",
-            "typing": "打字好快呀！加油！",
-            "new_hour_prefix": "叮咚~ 现在是 "
-        },
-        "startup_quotes": {
-            "0": "今天星期一，又要早起打工了，好困哦...",
-            "1": "今天星期二，感觉时间过得好慢，主人加油！",
-            "2": "今天星期三，已经熬过一半啦，马上就能休息了！",
-            "3": "今天星期四，疯狂星期四！主人要请我吃炸鸡吗？",
-            "4": "今天星期五，明天就放假啦，好开心！",
-            "5": "今天星期六，周末愉快！主人要带我出去玩吗？",
-            "6": "今天星期日，呜呜，明天又要上班/上学了..."
-        }
-    }
-
+    json_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dialogues.json")
     if os.path.exists(json_path):
         try:
             with open(json_path, "r", encoding="utf-8") as f:
                 return json.load(f)
-        except Exception as e:
-            print(f"[Error] 读取 dialogues.json 失败: {e}")
-            return default_data
-    else:
-        with open(json_path, "w", encoding="utf-8") as f:
-            json.dump(default_data, f, ensure_ascii=False, indent=2)
-        return default_data
+        except Exception:
+            pass
+    return {"click_quotes": ["戳我干嘛？"], "idle_quotes": ["好无聊啊。"]}
 
 
-# ============================================================
-#  引入项目内的其他模块
-# ============================================================
-from core.speech_bubble import SpeechBubble
-from core.system_monitor import SystemMonitor
-from core.save_manager import SaveManager
-from config import (
-    WINDOW_FPS, GRAVITY, MAX_FALL_SPEED, PET_START_X, PET_START_Y,
-    DEBUG_MODE, GROUND_OFFSET, DRAG_RELEASE_JUMP, DRAG_RELEASE_JUMP_VY,
-    WINDOW_TOPMOST, WINDOW_SHOW_IN_TASKBAR, WINDOW_CLICK_THROUGH,
-)
-from core.animation import AnimationPlayer
-from core.pet_ai import build_pet_fsm
-from core.layered_window import LayeredWindow, get_mouse_pos
-from assets.placeholder_gen import (
-    make_idle_frames, make_walk_frames,
-    make_sleep_frames, make_drag_frames,
-)
-
-
-# ============================================================
-#  宠物实体
-# ============================================================
-class PetEntity:
-    def __init__(self, screen_w, screen_h):
-        self.screen_w = screen_w
-        self.screen_h = screen_h
-        import math
-
-        img_path = get_resource_path("assets/pet/test.png")
-
-        if os.path.exists(img_path):
-            print(f"[AssetLoader] 正在加载真实图片: {img_path}")
-            base_img = pygame.image.load(img_path).convert_alpha()
-            mask = pygame.mask.from_surface(base_img)
-            rect = mask.get_bounding_rects()[0]
-            base_img = base_img.subsurface(rect).copy()
-
-            target_h = 80
-            self.visual_h = target_h
-            w, h = base_img.get_size()
-            target_w = int(w * (target_h / h))
-            base_img = pygame.transform.smoothscale(base_img, (target_w, target_h))
-            canvas_w = int(target_w * 1.5)
-            canvas_h = int(target_h * 1.5)
-
-            def make_deformed_frame(scale_x=1.0, scale_y=1.0, angle=0.0, offset_y=0):
-                fw, fh = int(target_w * scale_x), int(target_h * scale_y)
-                fw, fh = max(1, fw), max(1, fh)
-                surf = pygame.transform.smoothscale(base_img, (fw, fh))
-                if angle != 0:
-                    surf = pygame.transform.rotate(surf, angle)
-                frame = pygame.Surface((canvas_w, canvas_h), pygame.SRCALPHA)
-                rect = surf.get_rect()
-                rect.midbottom = (canvas_w // 2, canvas_h - 10 + offset_y)
-                frame.blit(surf, rect.topleft)
-                return frame
-
-            self.frame_sets = {
-                "idle": [make_deformed_frame(scale_x=1.0, scale_y=1.0), make_deformed_frame(scale_x=1.04, scale_y=0.96),
-                         make_deformed_frame(scale_x=0.98, scale_y=1.02),
-                         make_deformed_frame(scale_x=1.02, scale_y=0.98)],
-                "walk": [make_deformed_frame(angle=-5, offset_y=0), make_deformed_frame(angle=-2, offset_y=-4),
-                         make_deformed_frame(angle=5, offset_y=0), make_deformed_frame(angle=2, offset_y=-4)],
-                "drag": [make_deformed_frame(scale_x=0.85, scale_y=1.15, angle=-8),
-                         make_deformed_frame(scale_x=0.85, scale_y=1.15, angle=8)],
-                "sleep": [make_deformed_frame(scale_x=1.1, scale_y=0.85, offset_y=5),
-                          make_deformed_frame(scale_x=1.12, scale_y=0.83, offset_y=6)],
-            }
-        else:
-            print(f"[AssetLoader] 找不到 {img_path}，使用默认占位图")
-            self.visual_h = 80
-            self.frame_sets = {
-                "idle": make_idle_frames(), "walk": make_walk_frames(),
-                "sleep": make_sleep_frames(), "drag": make_drag_frames(),
-            }
-
-        self.anim = AnimationPlayer(self.frame_sets["idle"], fps=4, loop=True)
-        self.rect = self.anim.current_frame.get_rect()
-        self.rect.centerx = PET_START_X
-        self.rect.bottom = PET_START_Y
-
-        self.vx = 0.0
-        self.vy = 0.0
-        self.facing = 1
-        self.dragging = False
-        self._drag_offset = (0, 0)
-        self.fsm = build_pet_fsm()
-        self.fsm.change("idle", self)
-        self.bubble = SpeechBubble()
-
-        # 核心属性
-        self.affection = 50
-        self.hunger = 100
-        self.sleep = 100
-
-        # 高级状态标记
-        self.flee_timer = 0.0
-        self.flee_vx = 0.0
-        self.flee_vy = 0.0
-        self.is_sleeping_forced = False
-        self.is_following_mouse = False
-        self.follow_target_x = 0
-        self.follow_target_y = 0
-
-    def set_animation(self, name, fps, loop=True):
-        if name in self.frame_sets:
-            self.anim.set_frames(self.frame_sets[name], fps=fps, loop=loop)
-            self.rect.w = self.anim.current_frame.get_width()
-            self.rect.h = self.anim.current_frame.get_height()
-
-    def apply_physics(self, dt):
-        if self.dragging:
-            return
-
-        # 漫游模式
-        self.rect.x += self.vx * dt
-        self.rect.y += self.vy * dt
-
-        if self.rect.left < 0:
-            self.rect.left = 0
-            self.vx = abs(self.vx)
-            self.facing = 1
-        elif self.rect.right > self.screen_w:
-            self.rect.right = self.screen_w
-            self.vx = -abs(self.vx)
-            self.facing = -1
-
-        if self.rect.top < 0:
-            self.rect.top = 0
-            self.vy = abs(self.vy)
-        elif self.rect.bottom > self.screen_h:
-            self.rect.bottom = self.screen_h
-            self.vy = -abs(self.vy)
-
-    def start_drag(self, mouse_pos):
-        self.dragging = True
-        self.vx = self.vy = 0
-        self._drag_offset = (self.rect.x - mouse_pos[0], self.rect.y - mouse_pos[1])
-        if not self.is_sleeping_forced:
-            self.fsm.change("drag", self)
-
-    def update_drag(self, mouse_pos):
-        if not self.dragging: return
-        self.rect.x = mouse_pos[0] + self._drag_offset[0]
-        self.rect.y = mouse_pos[1] + self._drag_offset[1]
-
-    def end_drag(self):
-        self.dragging = False
-        if not self.is_sleeping_forced:
-            if DRAG_RELEASE_JUMP:
-                self.vy = DRAG_RELEASE_JUMP_VY
-            self.fsm.change("idle", self)
-
-    def start_flee(self, speed=300):
-        self.flee_timer = 2.0  # 逃跑时间也缩短一点
-        self.bubble.show("太烦啦！我跑啦！", duration=2.0)
-        self.flee_vx = random.choice([-1, 1]) * speed
-        self.flee_vy = random.choice([-1, 1]) * speed
-        self.fsm.change("walk", self)
-
-    def teleport_flee(self):
-        self.flee_timer = 3.0
-        self.bubble.show("我受不了啦！消失吧你！", duration=2.0)
-        self.rect.centerx = random.randint(100, self.screen_w - 100)
-        self.rect.centery = random.randint(100, self.screen_h - 100)
-        self.flee_vx = random.choice([-1, 1]) * 1500
-        self.flee_vy = random.choice([-1, 1]) * 1500
-        self.fsm.change("walk", self)
-
-    def update(self, dt):
-        # 0. 绝对强制睡眠（最高优先级，封印一切物理与AI）
-        if self.is_sleeping_forced:
-            self.vx = 0
-            self.vy = 0
-            self.apply_physics(dt)
-            self.anim.update(dt)
-            self.bubble.update(dt)
-            return  # 👈 直接返回，不执行后续的任何状态机
-
-        # 1. 逃跑状态
-        if self.flee_timer > 0:
-            self.flee_timer -= dt
-            self.vx = self.flee_vx
-            self.vy = self.flee_vy
-            self.apply_physics(dt)
-            self.anim.update(dt)
-            self.bubble.update(dt)
-            return
-
-        # 2. 饥饿跟随鼠标状态（强制覆盖AI）
-        if self.is_following_mouse and not self.is_sleeping_forced:
-            dx = self.follow_target_x - self.rect.centerx
-            dy = self.follow_target_y - self.rect.centery
-            dist = (dx ** 2 + dy ** 2) ** 0.5
-
-            if dist > 60:
-                self.vx = (dx / dist) * 150
-                self.vy = (dy / dist) * 150
-
-                # 【核心修复】加入死区判断，避免 vx 在 0 附近徘徊时左右疯狂转头
-                if self.vx > 10:
-                    self.facing = 1
-                elif self.vx < -10:
-                    self.facing = -1
-
-                # 只在没有进入走路状态时才切换，防止每帧重复触发状态机
-                if self.fsm.current.name != "walk":
-                    self.fsm.change("walk", self)
-            else:
-                self.vx = 0
-                self.vy = 0
-                if self.fsm.current.name != "idle":
-                    self.fsm.change("idle", self)
-
-            self.apply_physics(dt)
-            self.anim.update(dt)
-            self.bubble.update(dt)
-            return
-
-        # 3. 正常AI状态
-        self.fsm.update(self, dt)
-        self.apply_physics(dt)
-        self.anim.update(dt)
-        self.bubble.update(dt)
-
-    def draw(self, screen):
-        frame = self.anim.current_frame
-        if self.facing == -1:
-            frame = pygame.transform.flip(frame, True, False)
-        draw_rect = frame.get_rect()
-        draw_rect.midbottom = self.rect.midbottom
-        screen.blit(frame, draw_rect.topleft)
-
-        head_y = self.rect.bottom - self.visual_h + 45
-        self.bubble.draw(screen, self.rect.centerx, head_y)
-
-        if DEBUG_MODE:
-            pygame.draw.rect(screen, (255, 0, 0), self.rect, 1)
-            font = pygame.font.SysFont("consolas", 16, bold=True)
-            txt = font.render(f"STATE: {self.fsm.current.name}", True, (0, 0, 0))
-            screen.blit(txt, (self.rect.x, self.rect.y - 22))
-
-
-# ============================================================
-#  分层窗口
-# ============================================================
-class Win32Renderer:
-    WIN_W = 350
-    WIN_H = 350
-
+class GameApp:
     def __init__(self):
         pygame.init()
         info = pygame.display.Info()
-        self.width = info.current_w
-        self.height = info.current_h
-
+        self.screen_w, self.screen_h = info.current_w, info.current_h
         pygame.display.set_mode((1, 1), pygame.NOFRAME)
-        self.big_screen = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
 
-        self.layered = LayeredWindow(
-            self.WIN_W, self.WIN_H, title="Project Sprite",
-            topmost=WINDOW_TOPMOST, show_in_taskbar=WINDOW_SHOW_IN_TASKBAR,
-        )
-        self.layered.show()
+        self.window = LayeredWindow(800, 600, "Sprite V2", topmost=WINDOW_TOPMOST)
+        self.window.show()
+        self.window.set_click_through(True)
+        self.current_click_through = True
 
         self.clock = pygame.time.Clock()
-        self.running = True
-        self.dt = 0.0
-        self.current_click_through = True
-        self.layered.set_click_through(True)
+        self.save_manager = SaveManager()
+        self.audio_manager = AudioManager()
+        self.monitor = SystemMonitor()
+        self.tracker = WindowTracker()
+        self.ai_brain = AIBrain()
+        self.menu = ContextMenu(self.screen_w, self.screen_h, self.window.width, self.window.height)
 
-    def tick(self):
-        self.dt = self.clock.tick(WINDOW_FPS) / 1000.0
-        return self.dt
+        self.pet = PetEntity(self.screen_w, self.screen_h)
+        self.pet.window_tracker = self.tracker
+        self.ball = None
+        self.pet.ball = None
 
-    def clear(self):
-        self.big_screen.fill((0, 0, 0, 0))
+        self.pet.affection = self.save_manager.data["affection"]
+        self.pet.hunger = self.save_manager.data["hunger"]
+        self.pet.sleep = self.save_manager.data["sleep"]
 
-    def flip(self, pet_rect):
-        win_x = int(pet_rect.centerx - self.WIN_W // 2)
-        win_y = int(pet_rect.centery - self.WIN_H // 2)
-        small_surf = pygame.Surface((self.WIN_W, self.WIN_H), pygame.SRCALPHA)
-        small_surf.blit(self.big_screen, (0, 0), pygame.Rect(win_x, win_y, self.WIN_W, self.WIN_H))
-        self.layered.render(small_surf, win_x, win_y)
+        self.dialogues = load_dialogues()
+        self.canvas = pygame.Surface((self.screen_w, self.screen_h), pygame.SRCALPHA)
 
-    def quit(self):
-        self.layered.destroy()
-        pygame.quit()
+        self.click_lock_timer = 0.0
+        self.last_save_time = time.time()
+        self.chat_timer = 0.0
+        self.last_milestone = int(self.pet.affection // 10)
 
+        self.cam_x = self.pet.rect.centerx
+        self.cam_y = self.pet.rect.centery
 
-# ============================================================
-#  原生右键菜单（带彩色长条状态）
-# ============================================================
-def show_context_menu(hwnd, x, y, pet):
-    # 辅助函数：生成 10 格长度的彩色进度条
-    def make_bar(value, block_char):
-        value = max(0, min(100, value))
-        filled = int((value / 100.0) * 10)
-        empty = 10 - filled
-        return block_char * filled + "⬜" * empty
+        # 队列用于跨线程通信
+        self.to_ai_queue = queue.Queue()
+        self.to_ui_queue = queue.Queue()
+        self.chat_window = ChatWindow(self.to_ai_queue, self.to_ui_queue)
+        self.is_ai_thinking = False
 
-    aff_bar = make_bar(pet.affection, "🟥")
-    hun_bar = make_bar(pet.hunger, "🟩")
-    slp_bar = make_bar(pet.sleep, "🟦")
+        today_weekday = str(datetime.datetime.now().weekday())
+        startup_q = self.dialogues.get("startup_quotes", {})
+        welcome_text = startup_q.get(today_weekday, "新的一天，你好呀！")
+        self.pet.bubble.show(welcome_text, duration=4.0)
 
-    menu = win32gui.CreatePopupMenu()
+    def _request_ai_reply(self, user_text):
+        context = ""
+        if self.monitor.clipboard_event:
+            context = f"主人最近复制了：{self.monitor.last_clipboard_text[:50]}"
+        reply = self.ai_brain.chat(user_text, self.pet.affection, context)
+        self.to_ui_queue.put(reply)
+        self.pet.bubble.show(reply, duration=6.0)
+        self.pet.set_face("happy")
+        self.is_ai_thinking = False
 
-    # 这里去掉了文字，只用图标 + 彩色长条
-    win32gui.AppendMenu(menu, win32con.MF_STRING, 1005, f"❤️ {aff_bar}")
-    win32gui.AppendMenu(menu, win32con.MF_STRING, 1004, f"🍖 {hun_bar}")
-    win32gui.AppendMenu(menu, win32con.MF_STRING, 1002, f"💤 {slp_bar}")
+    def run(self):
+        prev_mouse_left = False
+        prev_right = False
+        is_holding = False
+        press_pos = (0, 0)
 
-    win32gui.AppendMenu(menu, win32con.MF_SEPARATOR, 0, "")
-    win32gui.AppendMenu(menu, win32con.MF_STRING, 1003, "❌ 退出软件")
+        while True:
+            dt = min(self.clock.tick(WINDOW_FPS) / 1000.0, 0.05)
 
-    # 临时去掉不激活属性，强制夺取焦点（解决点空白处不消失的 Bug）
-    ex_style = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
-    win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE, ex_style & ~0x08000000)
-    try:
-        win32gui.SetForegroundWindow(hwnd)
-    except Exception:
-        pass
+            # 👇 刷新 Tkinter 窗口
+            self.chat_window.update()
 
-    cmd = win32gui.TrackPopupMenu(
-        menu, win32con.TPM_LEFTALIGN | win32con.TPM_BOTTOMALIGN | win32con.TPM_RETURNCMD,
-        x, y, 0, hwnd, None
-    )
-    win32gui.DestroyMenu(menu)
+            if self.click_lock_timer > 0:
+                self.click_lock_timer -= dt
+            if not self.pet.bubble.is_active:
+                self.chat_timer += dt
 
-    # 恢复属性
-    win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE, ex_style)
-    win32gui.PostMessage(hwnd, win32con.WM_NULL, 0, 0)
+            # 👇 轮询聊天窗口发来的用户输入
+            if not self.to_ai_queue.empty() and not self.is_ai_thinking:
+                user_text = self.to_ai_queue.get()
+                self.is_ai_thinking = True
+                self.pet.bubble.show("让我想想...", duration=10.0)
+                threading.Thread(target=self._request_ai_reply, args=(user_text,), daemon=True).start()
 
-    return cmd
+            for event in pygame.event.get():
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    pygame.quit()
+                    sys.exit()
 
+            left_down = win32api.GetAsyncKeyState(0x01) & 0x8000 != 0
+            right_down = win32api.GetAsyncKeyState(0x02) & 0x8000 != 0
+            mx, my = win32api.GetCursorPos()
 
-# ============================================================
-#  主循环
-# ============================================================
-def main():
-    renderer = Win32Renderer()
-    pet = PetEntity(renderer.width, renderer.height)
-    monitor = SystemMonitor()
-    save_manager = SaveManager()
+            win_x = int(self.cam_x - self.window.width // 2)
+            win_y = int(self.cam_y - self.window.height // 2)
+            in_pet = self.pet.rect.collidepoint(mx, my)
 
-    # 挂载数据
-    pet.affection = save_manager.data["affection"]
-    pet.hunger = save_manager.data["hunger"]
-    pet.sleep = save_manager.data.get("sleep", 100)
+            if in_pet or self.pet.dragging or self.menu.is_open:
+                if self.current_click_through:
+                    self.window.set_click_through(False)
+                    self.current_click_through = False
+            else:
+                if not self.current_click_through:
+                    self.window.set_click_through(True)
+                    self.current_click_through = True
 
-    dialogues = load_dialogues()
-    startup_quotes = dialogues.get("startup_quotes", {})
-    click_quotes = dialogues["click_quotes"]
-    idle_quotes = dialogues["idle_quotes"]
-    sys_quotes = dialogues["system_quotes"]
+            if self.menu.is_open:
+                self.menu.update_hover(mx, my)
 
-    # 启动开场白
-    today_weekday = str(datetime.datetime.now().weekday())
-    welcome_text = startup_quotes.get(today_weekday, "新的一天，你好呀！")
-    pet.bubble.show(welcome_text, duration=4.0)
+            if right_down and not prev_right:
+                if self.menu.is_open:
+                    self.menu.close()
+                elif in_pet:
+                    self.menu.open(mx, my)
+            prev_right = right_down
 
-    prev_mouse_left = False
-    is_holding = False
-    press_pos = (0, 0)
-    chat_timer = 0.0
-    click_lock_timer = 0.0
-    click_times = []
-    continuous_click_start_time = 0.0
-    last_click_time = 0.0
-    last_save_time = time.time()
-
-    while renderer.running:
-        dt = renderer.tick()
-        # 【核心修复】限制最大时间步长为 0.05 秒（50毫秒）
-        # 哪怕系统卡死了 10 秒，这帧最多也只走 0.05 秒的距离，绝不移形换位
-        dt = min(dt, 0.05)
-
-        for event in pygame.event.get():
-            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                renderer.running = False
-
-        left_down = win32api.GetAsyncKeyState(0x01) & 0x8000 != 0
-        right_down = win32api.GetAsyncKeyState(0x02) & 0x8000 != 0
-        mx, my = win32api.GetCursorPos()
-
-        hitbox = pet.rect.inflate(-20, -20)
-        in_pet = hitbox.collidepoint(mx, my)
-
-        # ---- 右键菜单处理 ----
-        if right_down and in_pet:
-            cmd = show_context_menu(renderer.layered.hwnd, mx, my, pet)
-
-            # 【核心修复】菜单关闭后，强制重置所有鼠标交互状态！
-            # 防止菜单点击事件穿透到主循环，引发瞬间移动
-            prev_mouse_left = True
-            is_holding = False
-            press_pos = (mx, my)
-            if pet.dragging:
-                pet.end_drag()
-
-            if cmd == 1002:  # 💤 点击蓝色睡眠条
-                pet.sleep = min(100, pet.sleep + 20)
-                pet.fsm.change("sleep", pet)
-                pet.bubble.show("呼呼... 睡一会儿...", duration=3.0)
-                save_manager.save(pet.affection, pet.hunger, pet.sleep)
-            elif cmd == 1004:  # 🍖 点击绿色饱食条
-                if pet.hunger >= 100:
-                    pet.bubble.show("我已经吃得饱饱的啦~", duration=3.0)
+            if left_down and not prev_mouse_left:
+                if self.menu.is_open:
+                    cmd = self.menu.handle_click(mx, my, self.pet)
+                    if cmd == 1002:
+                        self.pet.is_sleeping = True
+                        self.pet.fsm.change("sleep", self.pet)
+                        self.pet.bubble.show("Zzz... 呼噜...", duration=999999.0)
+                        self.audio_manager.play("sleep")
+                    elif cmd == 1004:
+                        if self.pet.hunger < 100:
+                            self.pet.hunger = min(100, self.pet.hunger + 40)
+                            self.pet.affection = min(100, self.pet.affection + 5)
+                            self.pet.bubble.show(random.choice(self.dialogues.get("feed_quotes", ["哇！好吃！"])),
+                                                 duration=3.0)
+                            self.audio_manager.play("eat")
+                            self.pet.particles.spawn(self.pet.rect.centerx, self.pet.rect.top, "star", count=8)
+                    elif cmd == 1005:
+                        if not self.pet.is_sleeping:
+                            self.pet.affection = min(100.0, round(self.pet.affection + 0.01, 2))
+                            self.pet.bubble.show("嘿嘿，最喜欢主人了~", duration=3.0)
+                            self.audio_manager.play("click")
+                            self.pet.particles.spawn(self.pet.rect.centerx, self.pet.rect.top, "heart", count=8)
+                    elif cmd == 1006:
+                        if not self.ball:
+                            self.ball = Ball(self.pet.rect.centerx, self.pet.rect.top - 50)
+                            self.pet.ball = self.ball
+                    elif cmd == 1007:
+                        self.chat_window.show()
+                    elif cmd == 1003:
+                        pygame.quit()
+                        sys.exit()
                 else:
-                    pet.hunger = min(100, pet.hunger + 40)
-                    pet.affection = min(100, pet.affection + 5)
-                    pet.bubble.show("哇！好吃！谢谢主人！", duration=3.0)
-                    save_manager.save(pet.affection, pet.hunger, pet.sleep)
-            elif cmd == 1005:  # ❤️ 点击红色好感条
-                if not pet.is_sleeping_forced:
-                    pet.affection = min(100, pet.affection + 10)
-                    pet.bubble.show("嘿嘿，最喜欢主人了~", duration=3.0)
-                    save_manager.save(pet.affection, pet.hunger, pet.sleep)
-            elif cmd == 1003:  # ❌ 退出
-                renderer.running = False
+                    if in_pet:
+                        press_pos, is_holding = (mx, my), True
+                        if not self.pet.is_sleeping and self.click_lock_timer <= 0:
+                            self.click_lock_timer = 0.3
+                            self.chat_timer = 0.0
+                            self.pet.affection = min(100.0, round(self.pet.affection + 0.01, 2))
+                            self.audio_manager.play("click")
+                            self.pet.particles.spawn(self.pet.rect.centerx, self.pet.rect.top, "heart", count=4)
+                    elif self.ball and self.ball.rect.collidepoint(mx, my):
+                        if self.ball.kick_cooldown <= 0:
+                            dx = self.ball.rect.centerx - mx
+                            dy = self.ball.rect.centery - my
+                            dist = max(1, (dx ** 2 + dy ** 2) ** 0.5)
+                            self.ball.vx = (dx / dist) * 1000
+                            self.ball.vy = (dy / dist) * 1000 - 200
+                            self.ball.kick_cooldown = 0.2
+                            self.audio_manager.play("click")
 
-        if click_lock_timer > 0: click_lock_timer -= dt
-        if not pet.bubble.is_active: chat_timer += dt
+            elif left_down and prev_mouse_left:
+                if is_holding and not self.menu.is_open:
+                    if not self.pet.dragging and ((mx - press_pos[0]) ** 2 + (my - press_pos[1]) ** 2) ** 0.5 > 5:
+                        self.pet.start_drag(press_pos)
+                    if self.pet.dragging:
+                        self.pet.update_drag((mx, my))
+            elif not left_down and prev_mouse_left:
+                is_holding = False
+                if self.pet.dragging:
+                    self.pet.end_drag()
 
-        # ---- 鼠标穿透 ----
-        if in_pet or pet.dragging:
-            if renderer.current_click_through:
-                renderer.layered.set_click_through(False)
-                renderer.current_click_through = False
-        else:
-            if not renderer.current_click_through:
-                renderer.layered.set_click_through(True)
-                renderer.current_click_through = True
+            prev_mouse_left = left_down
 
-        # ---- 左键点击与拖拽 ----
-        if left_down and not prev_mouse_left:
-            if in_pet:
-                press_pos = (mx, my)
-                is_holding = True  # 开启抓取标记
+            # 逻辑更新
+            if self.pet.is_sleeping:
+                self.pet.sleep = min(100, self.pet.sleep + 1.5 * dt)
+                if self.pet.sleep >= 100:
+                    self.pet.is_sleeping = False
+                    self.pet.fsm.change("idle", self.pet)
+                    self.pet.bubble.show(random.choice(self.dialogues.get("wake_up_quotes", ["睡饱啦！"])), duration=3.0)
 
-                # Shift 快捷喂食
-                shift_down = win32api.GetAsyncKeyState(0x10) & 0x8000 != 0
-                if shift_down:
-                    pet.hunger = min(100, pet.hunger + 20)
-                    pet.bubble.show("吧唧吧唧... 真好吃！", duration=2.0)
-                    save_manager.save(pet.affection, pet.hunger, pet.sleep)
-                    click_lock_timer = 1.0
+            if self.pet.sleep < 5 and not self.pet.is_sleeping:
+                self.pet.is_sleeping = True
+                self.pet.fsm.change("sleep", self.pet)
+                self.pet.bubble.show("Zzz...", duration=999999.0)
 
-                elif not pet.is_sleeping_forced:
-                    now_time = time.time()
-                    last_click_time = now_time
+            self.pet.hunger = max(0, self.pet.hunger - 0.0003 * dt * 60)
+            if not self.pet.is_sleeping:
+                self.pet.sleep = max(0, self.pet.sleep - 0.0002 * dt * 60)
 
-                    if continuous_click_start_time == 0:
-                        continuous_click_start_time = now_time
-                    continuous_duration = now_time - continuous_click_start_time
+            self.tracker.update(dt)
+            if self.ball:
+                self.ball.update(dt, self.screen_w, self.screen_h)
+                if self.ball.is_dead:
+                    self.ball = None
+                    self.pet.ball = None
+                    self.pet.vx = 0
+                    self.pet.vy = 0
+                    self.pet.fsm.change("idle", self.pet)
 
-                    if continuous_duration >= 30.0:
-                        pet.teleport_flee()
-                        continuous_click_start_time = 0.0
-                        click_times.clear()
-                        click_lock_timer = 4.0
-                    elif continuous_duration >= 10.0:
-                        pet.start_flee(speed=800)
-                        continuous_click_start_time = 0.0
-                        click_times.clear()
-                        click_lock_timer = 3.0
-                    else:
-                        click_times = [t for t in click_times if now_time - t < 1.5]
-                        click_times.append(now_time)
+            self.pet.update(dt)
+            self.monitor.update(dt)
 
-                        if len(click_times) >= 5:
-                            if click_lock_timer <= 0:
-                                pet.bubble.show("别戳啦！要晕啦！(＠_＠)", duration=2.0)
-                                click_lock_timer = 2.0
-                                click_times.clear()
-                        else:
-                            if click_lock_timer <= 0:
-                                pet.affection = min(100, pet.affection + 2)
+            # ==========================================
+            # 👇 核心补全：读心术与场景感知（之前丢失的代码）
+            # ==========================================
+            if not self.pet.bubble.is_active and not self.pet.dragging and not self.pet.is_sleeping and not self.is_ai_thinking:
+                sys_q = self.dialogues.get("system_quotes", {})
+                context_q = self.dialogues.get("context_quotes", {})
 
-                                if pet.affection < 10:
-                                    pet.bubble.show("哼，别以为摸我一下我就会原谅你...", duration=2.5)
-                                elif pet.affection > 80:
-                                    pet.bubble.show("最喜欢主人摸摸了！再摸一下嘛~", duration=3.0)
-                                else:
-                                    pet.bubble.show(random.choice(click_quotes), duration=3.0)
+                if getattr(self.monitor, "context_change", False):
+                    self.monitor.context_change = False
+                    ctx = self.monitor.current_context
+                    quotes = context_q.get(ctx, [])
+                    if quotes:
+                        if ctx == "browser":
+                            self.pet.set_face("surprised")
+                            self.pet.particles.spawn(self.pet.rect.centerx, self.pet.rect.top, "gold", count=10)
+                            self.audio_manager.play("click")
+                        elif ctx == "chat":
+                            self.pet.set_face("happy")
+                            self.pet.particles.spawn(self.pet.rect.centerx, self.pet.rect.top, "heart", count=5)
+                        self.pet.bubble.show(random.choice(quotes), duration=3.5)
+                        self.monitor.context_cooldown = 15.0
+                elif getattr(self.monitor, "clipboard_change", False):
+                    self.monitor.clipboard_change = False
+                    event_type = self.monitor.clipboard_event
+                    quotes = context_q.get(f"clipboard_{event_type}", [])
+                    if quotes:
+                        self.pet.set_face("surprised")
+                        self.pet.particles.spawn(self.pet.rect.centerx, self.pet.rect.top, "star", count=8)
+                        self.pet.bubble.show(random.choice(quotes), duration=3.5)
+                        self.monitor.clipboard_cooldown = 20.0
+                elif self.monitor.is_night_owl:
+                    self.pet.bubble.show(sys_q.get("night_owl", "快睡觉！"), duration=4.0)
+                    self.monitor.time_event_cooldown = 3600
+                elif self.monitor.is_typing:
+                    self.pet.bubble.show(sys_q.get("typing", "打字好快呀！"), duration=3.0)
+                    self.monitor.type_cooldown = 60.0
+                elif self.chat_timer > 25.0:
+                    idle_q = self.dialogues.get("idle_quotes", ["好无聊啊。"])
+                    self.pet.bubble.show(random.choice(idle_q), duration=4.0)
+                    self.chat_timer = 0.0
+            # ==========================================
 
-                                click_lock_timer = 0.3
+            # 表情切换
+            if self.pet.is_sleeping:
+                self.pet.set_face("sleep")
+            elif self.pet.dragging:
+                self.pet.set_face("surprised")
+            elif self.pet.affection < 10 or self.pet.hunger < 30:
+                self.pet.set_face("angry")
+            elif self.pet.bubble.is_active:
+                if self.pet.current_face not in ["surprised", "angry"]: self.pet.set_face("happy")
+            elif self.pet.affection >= 100:
+                self.pet.set_face("black")
+            else:
+                self.pet.set_face("normal")
 
-        elif left_down and prev_mouse_left:
-            # 按住并移动：触发拖拽
-            if is_holding:
-                dist = ((mx - press_pos[0]) ** 2 + (my - press_pos[1]) ** 2) ** 0.5
-                if not pet.dragging and dist > 5:
-                    pet.start_drag(press_pos)
-                if pet.dragging:
-                    pet.update_drag((mx, my))
+            if time.time() - self.last_save_time > 30:
+                self.save_manager.save(self.pet.affection, self.pet.hunger, self.pet.sleep)
+                self.last_save_time = time.time()
 
-        elif not left_down and prev_mouse_left:
-            # 松开鼠标：结束拖拽并重置标记
-            is_holding = False
-            if pet.dragging:
-                pet.end_drag()
+            # 渲染
+            self.canvas.fill((0, 0, 0, 0))
+            if self.ball:
+                self.ball.draw(self.canvas)
+            self.pet.draw(self.canvas)
 
-        # 👇 这就是你找不到的那行“灵魂代码”，把它放回末尾
-        prev_mouse_left = left_down
+            if self.pet.dragging:
+                self.cam_x = self.pet.rect.centerx
+                self.cam_y = self.pet.rect.centery
+            else:
+                target_cam_x = self.pet.rect.centerx
+                target_cam_y = self.pet.rect.centery
+                if self.ball:
+                    mid_x = (self.pet.rect.centerx + self.ball.rect.centerx) / 2
+                    mid_y = (self.pet.rect.centery + self.ball.rect.centery) / 2
+                    self.cam_x += (mid_x - self.cam_x) * 0.1
+                    self.cam_y += (mid_y - self.cam_y) * 0.1
+                else:
+                    self.cam_x += (target_cam_x - self.cam_x) * 0.1
+                    self.cam_y += (target_cam_y - self.cam_y) * 0.1
 
-        if not left_down:
-            if continuous_click_start_time > 0 and (time.time() - last_click_time > 1.0):
-                continuous_click_start_time = 0.0
+            win_x = int(self.cam_x - self.window.width // 2)
+            win_y = int(self.cam_y - self.window.height // 2)
 
-        # ==========================================
-        # 养成数据（属性衰减与状态触发）
-        # ==========================================
-        # 随时间减少（佛系陪伴模式：饱腹约 16 小时掉光，睡眠约 33 小时掉光，好感极慢）
-        pet.hunger = max(0, pet.hunger - 0.002 * dt * 60)
-        pet.affection = max(0, pet.affection - 0.0005 * dt * 60)
+            sub_surf = pygame.Surface((self.window.width, self.window.height), pygame.SRCALPHA)
+            sub_surf.blit(self.canvas, (-win_x, -win_y))
 
-        if not pet.is_sleeping_forced:
-            pet.sleep = max(0, pet.sleep - 0.001 * dt * 60)
+            self.menu.draw(sub_surf, self.pet, win_x, win_y)
 
-        # 强制睡眠触发（低于 5）
-        if pet.sleep < 5 and not pet.is_sleeping_forced:
-            pet.is_sleeping_forced = True
-            pet.bubble.show("Zzz... 呼噜...", duration=99999.0)
-
-        # 强制睡眠恢复（高于 80）
-        if pet.is_sleeping_forced:
-            pet.sleep = min(100, pet.sleep + 0.8 * dt)
-            # 【核心修复】只在不是睡眠状态时才切换，防止每帧重置状态机
-            if pet.fsm.current.name != "sleep":
-                pet.fsm.change("sleep", pet)
-
-            if pet.sleep >= 80:
-                pet.is_sleeping_forced = False
-                pet.fsm.change("idle", pet)
-                pet.bubble.show("呼啊~ 睡得好饱！", duration=3.0)
-
-        # 饥饿找鼠标（低于 30）
-        if pet.hunger < 30 and not pet.dragging and not pet.is_sleeping_forced:
-            pet.is_following_mouse = True
-            pet.follow_target_x = mx
-            pet.follow_target_y = my
-            if not pet.bubble.is_active and random.random() < 0.01:
-                pet.bubble.show("我饿了！主人喂喂我~", duration=3.0)
-        else:
-            pet.is_following_mouse = False
-
-        # ---- 核心更新 ----
-        pet.update(dt)
-        monitor.update(dt)
-
-        # ---- 系统彩蛋 ----
-        if not pet.bubble.is_active and not pet.dragging and click_lock_timer <= 0 and not pet.is_sleeping_forced:
-            if monitor.is_night_owl:
-                pet.bubble.show(sys_quotes["night_owl"], duration=4.0)
-                monitor.time_event_cooldown = 3600
-                chat_timer = -15.0
-            elif monitor.is_new_hour:
-                hour = datetime.datetime.now().hour
-                pet.bubble.show(f"{sys_quotes['new_hour_prefix']} {hour} 点整哦！", duration=3.0)
-                monitor.time_event_cooldown = 3600
-                chat_timer = -15.0
-            elif chat_timer > 25.0:
-                pet.bubble.show(random.choice(idle_quotes), duration=4.0)
-                chat_timer = 0.0
-
-        # ---- 定时存档 ----
-        if time.time() - last_save_time > 30:
-            save_manager.save(pet.affection, pet.hunger, pet.sleep)
-            last_save_time = time.time()
-
-        # ---- 渲染 ----
-        renderer.clear()
-        pet.draw(renderer.big_screen)
-        renderer.flip(pet.rect)
-
-    # 退出清理
-    save_manager.save(pet.affection, pet.hunger, pet.sleep)
-    renderer.quit()
-    sys.exit()
+            self.window.render(sub_surf, win_x, win_y)
 
 
 if __name__ == "__main__":
-    main()
+    app = GameApp()
+    app.run()
