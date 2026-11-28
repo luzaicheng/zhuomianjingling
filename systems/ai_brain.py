@@ -15,7 +15,7 @@ class AIBrain:
         """发送对话请求给大模型"""
         key = (self.api_key or "").strip()
         if not key or "你的key" in key or "这里填" in key:
-            return "主人，你还没配置自己的 API Key 呢，看项目根目录的《API配置说明.md》~"
+            return "主人，你还没配置自己的 API Key 呢，看解压目录下的《使用说明.txt》第三部分~"
 
         # 1. 根据好感度设定基础人设
         if affection < 30:
